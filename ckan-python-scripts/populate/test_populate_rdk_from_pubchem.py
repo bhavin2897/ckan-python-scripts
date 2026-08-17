@@ -178,22 +178,103 @@ class HttpTests(unittest.TestCase):
 
     @mock.patch.object(MODULE.time, "sleep")
     def test_400_is_not_retried(self, _sleep):
-        self.client.session.get = mock.Mock(return_value=response(400))
-        with self.assertRaises(MODULE.PubChemPermanentError):
+        bad_response = response(
+            400,
+            {"Fault": {"Code": "PUGREST.BadRequest", "Message": "Invalid property"}},
+        )
+        self.client.session.get = mock.Mock(return_value=bad_response)
+        with self.assertRaisesRegex(
+            MODULE.PubChemPermanentError,
+            "PubChem HTTP 400: PUGREST.BadRequest: Invalid property",
+        ):
             self.client.get_json("https://example.invalid")
         self.assertEqual(self.client.session.get.call_count, 1)
 
-    def test_property_request_excludes_smiles_and_uses_cid_synonyms(self):
-        property_payload = {"PropertyTable": {"Properties": [{
-            "CID": 123, "InChI": "InChI=1S/example", "InChIKey": VALID_KEY,
-            "MolecularFormula": "C", "ExactMass": "12", "IUPACName": "IUPAC",
-        }]}}
-        synonym_payload = {"InformationList": {"Information": [{"Synonym": ["Alias"]}]}}
-        self.client.get_json = mock.Mock(side_effect=[property_payload, synonym_payload])
-        self.client.fetch_compound(VALID_KEY)
-        property_url, synonym_url = [call.args[0] for call in self.client.get_json.call_args_list]
-        self.assertNotIn("SMILES", property_url)
-        self.assertIn("/cid/123/synonyms/JSON", synonym_url)
+    def test_cid_request_is_first_and_deduplicates_in_order(self):
+        self.client.get_json = mock.Mock(
+            return_value={"IdentifierList": {"CID": [2734543, 71463877, 2734543]}}
+        )
+        cids = self.client.fetch_cids_by_inchi_key(" KEY ")
+        self.assertEqual(cids, ["2734543", "71463877"])
+        url = self.client.get_json.call_args.args[0]
+        self.assertIn("/inchikey/%20KEY%20/cids/JSON", url)
+
+    def test_no_cid_result_is_not_found(self):
+        self.client.get_json = mock.Mock(return_value={"IdentifierList": {"CID": []}})
+        with self.assertRaises(MODULE.PubChemNotFound):
+            self.client.fetch_cids_by_inchi_key(VALID_KEY)
+
+    def test_property_request_has_exact_valid_property_list(self):
+        self.client.get_json = mock.Mock(
+            return_value={"PropertyTable": {"Properties": [{"InChIKey": VALID_KEY}]}}
+        )
+        row = self.client.fetch_properties_by_cid("2734543")
+        self.assertEqual(row["InChIKey"], VALID_KEY)
+        url = self.client.get_json.call_args.args[0]
+        self.assertIn(
+            "/cid/2734543/property/"
+            "InChI,InChIKey,MolecularFormula,ExactMass,IUPACName/JSON",
+            url,
+        )
+        self.assertNotIn("/property/CID,", url)
+        self.assertNotIn("SMILES", url)
+
+    def test_empty_property_response_has_clear_error(self):
+        self.client.get_json = mock.Mock(return_value={"PropertyTable": {}})
+        with self.assertRaisesRegex(ValueError, "no property row for CID 123"):
+            self.client.fetch_properties_by_cid("123")
+
+    def test_single_exact_cid_is_selected_without_response_cid(self):
+        self.client.get_json = mock.Mock(side_effect=[
+            {"IdentifierList": {"CID": [2734543]}},
+            {"PropertyTable": {"Properties": [{
+                "InChI": "InChI=1S/example", "InChIKey": VALID_KEY,
+            }]}},
+            {"InformationList": {"Information": [{"Synonym": ["Alias"]}]}},
+        ])
+        result = self.client.fetch_compound("  " + VALID_KEY.lower() + "  ")
+        self.assertEqual(result.cid, "2734543")
+        self.assertEqual(result.synonyms, ["Alias"])
+        urls = [call.args[0] for call in self.client.get_json.call_args_list]
+        self.assertIn("/inchikey/" + VALID_KEY + "/cids/JSON", urls[0])
+        self.assertIn("/cid/2734543/property/", urls[1])
+        self.assertIn("/cid/2734543/synonyms/JSON", urls[2])
+
+    def test_multiple_cids_are_inspected_and_second_exact_match_wins(self):
+        self.client.fetch_cids_by_inchi_key = mock.Mock(
+            return_value=["2734543", "71463877", "163198950"]
+        )
+        self.client.fetch_properties_by_cid = mock.Mock(side_effect=[
+            {"InChI": "InChI=1S/wrong", "InChIKey": OTHER_KEY},
+            {"InChI": "InChI=1S/match", "InChIKey": VALID_KEY},
+        ])
+        self.client.fetch_synonyms = mock.Mock(return_value=["Matched alias"])
+
+        result = self.client.fetch_compound(VALID_KEY)
+
+        self.assertEqual(result.cid, "71463877")
+        self.assertEqual(
+            self.client.fetch_properties_by_cid.call_args_list,
+            [mock.call("2734543"), mock.call("71463877")],
+        )
+        self.client.fetch_synonyms.assert_called_once_with(cid="71463877")
+
+    def test_no_exact_candidate_match_fails_without_synonym_request(self):
+        self.client.fetch_cids_by_inchi_key = mock.Mock(return_value=["1", "2"])
+        self.client.fetch_properties_by_cid = mock.Mock(side_effect=[
+            {"InChI": "InChI=1S/one", "InChIKey": OTHER_KEY},
+            {"InChI": "InChI=1S/two", "InChIKey": "ZZZZZZZZZZZZZZ-YYYYYYYYYY-X"},
+        ])
+        self.client.fetch_synonyms = mock.Mock()
+
+        with self.assertRaisesRegex(
+            ValueError,
+            "No PubChem CID returned an exact complete InChIKey match",
+        ):
+            self.client.fetch_compound(VALID_KEY)
+
+        self.assertEqual(self.client.fetch_properties_by_cid.call_count, 2)
+        self.client.fetch_synonyms.assert_not_called()
 
 
 class ProcessingTests(unittest.TestCase):

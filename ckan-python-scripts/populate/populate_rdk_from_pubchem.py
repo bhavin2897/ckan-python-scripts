@@ -61,6 +61,9 @@ class PubChemClient:
     def get_json(self, url: str) -> Dict[str, Any]:
         for attempt in range(1, MAX_RETRIES + 1):
             try:
+                # Space every PUG REST attempt, including requests made while
+                # inspecting several candidate CIDs for one molecule.
+                time.sleep(REQUEST_DELAY_SECONDS)
                 response = self.session.get(url, timeout=45)
 
                 if response.status_code == 404:
@@ -83,12 +86,27 @@ class PubChemClient:
                 # Other 4xx responses are permanent for this request and must
                 # not consume the retry budget (notably HTTP 400).
                 if 400 <= response.status_code < 500:
+                    fault_code = None
+                    fault_message = None
+                    try:
+                        fault = response.json().get("Fault", {})
+                        fault_code = str(fault.get("Code") or "").strip()
+                        fault_message = str(fault.get("Message") or "").strip()
+                    except (AttributeError, TypeError, ValueError):
+                        pass
+
+                    detail = ": ".join(
+                        value[:200]
+                        for value in (fault_code, fault_message)
+                        if value
+                    )
+                    message = f"PubChem HTTP {response.status_code}"
+                    if detail:
+                        message += f": {detail}"
                     try:
                         response.raise_for_status()
                     except requests.RequestException as exc:
-                        raise PubChemPermanentError(
-                            f"PubChem returned HTTP {response.status_code}"
-                        ) from exc
+                        raise PubChemPermanentError(message) from exc
 
                 response.raise_for_status()
 
@@ -129,27 +147,39 @@ class PubChemClient:
 
         raise RuntimeError("Unexpected PubChem retry failure")
 
-    def fetch_compound(self, inchi_key: str) -> PubChemCompound:
+    def fetch_cids_by_inchi_key(self, inchi_key: str) -> List[str]:
+        """Resolve all PubChem CIDs for an InChIKey in returned order."""
         encoded_key = quote(inchi_key, safe="")
-
-        properties = ",".join(
-            [
-                "CID",
-                "InChI",
-                "InChIKey",
-                "MolecularFormula",
-                "ExactMass",
-                "IUPACName",
-            ]
+        cids_url = (
+            f"{PUBCHEM_BASE_URL}/compound/inchikey/{encoded_key}/cids/JSON"
         )
+        data = self.get_json(cids_url)
+        returned_cids = data.get("IdentifierList", {}).get("CID", [])
+
+        cids: List[str] = []
+        seen = set()
+        for value in returned_cids:
+            cid = str(value).strip()
+            if not cid or cid in seen:
+                continue
+            seen.add(cid)
+            cids.append(cid)
+
+        if not cids:
+            raise PubChemNotFound(inchi_key)
+
+        return cids
+
+    def fetch_properties_by_cid(self, cid: str) -> Dict[str, Any]:
+        """Fetch non-SMILES properties for one authoritative PubChem CID."""
+        encoded_cid = quote(cid, safe="")
+        properties = "InChI,InChIKey,MolecularFormula,ExactMass,IUPACName"
 
         property_url = (
-            f"{PUBCHEM_BASE_URL}/compound/inchikey/{encoded_key}"
+            f"{PUBCHEM_BASE_URL}/compound/cid/{encoded_cid}"
             f"/property/{properties}/JSON"
         )
-
         property_data = self.get_json(property_url)
-
         rows = (
             property_data
             .get("PropertyTable", {})
@@ -157,28 +187,43 @@ class PubChemClient:
         )
 
         if not rows:
-            raise PubChemNotFound(inchi_key)
+            raise ValueError(f"PubChem returned no property row for CID {cid}")
 
-        # Normally an InChIKey resolves to one PubChem compound.
-        row = rows[0]
+        return rows[0]
 
-        returned_key = row.get("InChIKey")
-        inchi = row.get("InChI")
+    def fetch_compound(self, inchi_key: str) -> PubChemCompound:
+        """Select the candidate CID with an exact complete InChIKey match."""
+        requested_key = str(inchi_key).strip().upper()
+        candidate_cids = self.fetch_cids_by_inchi_key(requested_key)
 
-        cid = row.get("CID")
+        matching_cid = None
+        matching_row = None
+        for cid in candidate_cids:
+            row = self.fetch_properties_by_cid(cid)
+            returned_key = str(row.get("InChIKey") or "").strip().upper()
+            if returned_key == requested_key:
+                matching_cid = cid
+                matching_row = row
+                break
 
-        if not cid:
-            raise ValueError(f"PubChem returned no CID for {inchi_key}")
+        if matching_cid is None or matching_row is None:
+            raise ValueError(
+                "No PubChem CID returned an exact complete InChIKey match for "
+                f"{requested_key}"
+            )
+
+        returned_key = matching_row.get("InChIKey")
+        inchi = matching_row.get("InChI")
 
         if not inchi:
-            raise ValueError(f"PubChem returned no InChI for {inchi_key}")
+            raise ValueError(f"PubChem returned no InChI for CID {matching_cid}")
 
         if not returned_key:
-            raise ValueError(f"PubChem returned no InChIKey for {inchi_key}")
+            raise ValueError(f"PubChem returned no InChIKey for CID {matching_cid}")
 
-        synonyms = self.fetch_synonyms(cid=str(cid))
+        synonyms = self.fetch_synonyms(cid=matching_cid)
 
-        exact_mass_value = row.get("ExactMass")
+        exact_mass_value = matching_row.get("ExactMass")
         exact_mass = (
             float(exact_mass_value)
             if exact_mass_value not in (None, "")
@@ -186,12 +231,12 @@ class PubChemClient:
         )
 
         return PubChemCompound(
-            cid=str(cid),
+            cid=matching_cid,
             inchi_key=str(returned_key),
             inchi=str(inchi),
-            molecular_formula=row.get("MolecularFormula"),
+            molecular_formula=matching_row.get("MolecularFormula"),
             exact_mass=exact_mass,
-            iupac_name=row.get("IUPACName"),
+            iupac_name=matching_row.get("IUPACName"),
             synonyms=synonyms,
         )
 
