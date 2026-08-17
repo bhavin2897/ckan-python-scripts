@@ -13,7 +13,7 @@ DB_CONFIG = {
     "port": os.getenv("PGPORT", "5432"),
     "dbname": os.getenv("PGDATABASE", "ckan_default"),
     "user": os.getenv("PGUSER", "ckan_default"),
-    "password": os.getenv("PGPASSWORD", "123456789"),
+    "password": os.environ["PGPASSWORD"],
 }
 
 LIMIT = 100

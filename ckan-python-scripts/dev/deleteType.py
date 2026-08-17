@@ -1,3 +1,4 @@
+import os
 import ckanapi
 
 def delete_packages_of_type(ckan_url, api_key, package_type):
@@ -22,8 +23,8 @@ def delete_packages_of_type(ckan_url, api_key, package_type):
         print(f"An error occurred: {e}")
 
 # Example usage
-ckan_url = 'http://ckanchem11.test.service.tib.eu/'
-api_key =  'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJwb0Y2OGp5T0NWR1ZrRWlTV25BZkRZN0o1a2ZtZTlleXNfb2M4QlNDZEQ2dUtnSDh0VFd0UzQxXzl6aWpfRFJnc1Bwb3k2WFlldDQtMW94VyIsImlhdCI6MTcwNDI4NTkzMH0.WUscyHM6XAYj3vYEfK58KgVu9Q3YEjrsyt6jBB4zl7c'
+ckan_url = os.environ["CKAN_URL"]
+api_key =  os.environ["CKAN_API_TOKEN"]
 package_type = "draft"
 
 delete_packages_of_type(ckan_url, api_key, package_type)

@@ -1,3 +1,4 @@
+import os
 import ckanapi
 import time
 
@@ -7,10 +8,10 @@ API Logic created at ckanext.datapackager.logic.action.delete.py
 """
 
 # Replace with your CKAN instance URL and the target organization name
-ckan_url = 'http://ckanchem11.test.service.tib.eu/'
+ckan_url = os.environ["CKAN_URL"]
 organization_name = 'massbank'
 
-api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJMVHl4V3FkRVc5LU00cHNtTy1lUlpZUk9EVnZfeHViSGhuOVRaRmh4VGlLRDFIa1J5Sk11SDB1VTJ2VFVZUmJkVnA1VU1JUmRJVjFmZGlJOSIsImlhdCI6MTczODc2ODczMH0.s49oTazXEBnKS-nQZizNvI--9SKlp05yslwZrfBerPc'
+api_key = os.environ["CKAN_API_TOKEN"]
 
 # Create a CKAN object to interact with the API
 ckan = ckanapi.RemoteCKAN(ckan_url, apikey= api_key)

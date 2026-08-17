@@ -1,9 +1,10 @@
+import os
 import ckanapi
 import time
 
-ckan_url = 'https://search.nfdi4chem.de/'
+ckan_url = os.environ["CKAN_URL"]
 # organization_name = 'chemotion-repository'
-api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJUZHJOU1h0ODBjT1lpaUh5SnJIUUtoeUhnNzI4d3c4SmhqWW1sUnFVWVd4d0t2SHowQW50WkYweWlGcno5VElrZTRkaHZjNWVQeEZCX25UUyIsImlhdCI6MTcwNDcyMjQ0OX0.LKe-c_uBJlIoTHNIiWKdBZ1Ox3EmaajSgD3BRd0DAw8'
+api_key = os.environ["CKAN_API_TOKEN"]
 dataset_id = "betulic-acid-hsqc_tocsy"
 
 ckan = ckanapi.RemoteCKAN(ckan_url, apikey=api_key)

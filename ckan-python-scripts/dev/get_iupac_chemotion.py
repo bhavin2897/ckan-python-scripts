@@ -1,3 +1,4 @@
+import os
 import time
 import requests
 import psycopg2
@@ -52,7 +53,7 @@ def connect_db():
         port="5432",
         database="ckan_default",
         user="ckan_default",
-        password="123456789"
+        password=os.environ["PGPASSWORD"]
     )
     return conn
 

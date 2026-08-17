@@ -1,11 +1,12 @@
+import os
 from ckanapi import RemoteCKAN
 import time
 
-CKAN_LOCAL_PATH = "http://localhost:5000/"
-API_KEY = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJKUGZYMjRyNTZUOHZuUURFZEFtay1nZmd4dnl3NjRaNG9Qb1dPNVRSS1ZfeUt3RmtXSUFyQ0tDYWdIVWwtdUpHX2MxMUI4NXZlb2s5dWFFZSIsImlhdCI6MTczMTY1ODEyOX0.ANX-F5CBmoTf2V4_7nhoki3W__MT1F3rIjdhV3i0ZqQ"
+CKAN_LOCAL_PATH = os.environ["CKAN_URL"]
+API_KEY = os.environ["CKAN_API_TOKEN"]
 
-CKAN_TEST_URL = "http://ckanchem11.test.service.tib.eu"
-API_KEY_TEST_SERVER = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJiclZuTUtaSkJxODFXX19fbnVEazIzX25qYTVUbXpyb0dYcGwxNy1JUFZpM21rSnE0NENTZmdSa1V6NzdwQkpiamlOVEV6RG1pR2s2SEtLZCIsImlhdCI6MTczMTk0MTg1OX0.E_TCXmH5syNOsgxkqO6MYLLiQAi54QZY3_0A1oQhp0E"
+CKAN_TEST_URL = os.environ["CKAN_URL"]
+API_KEY_TEST_SERVER = os.environ["CKAN_API_TOKEN"]
 
 
 def reindex_molecule_datasets():

@@ -1,16 +1,17 @@
+import os
 import json
 import time
 from ckanapi import RemoteCKAN, NotFound, CKANAPIError
 from pydantic import ValidationError
 
 # Configuration for Test Server
-ckan_test_url = 'http://ckanchem11.test.service.tib.eu'  # CKAN instance URL
-ckan_test_api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJMVHl4V3FkRVc5LU00cHNtTy1lUlpZUk9EVnZfeHViSGhuOVRaRmh4VGlLRDFIa1J5Sk11SDB1VTJ2VFVZUmJkVnA1VU1JUmRJVjFmZGlJOSIsImlhdCI6MTczODc2ODczMH0.s49oTazXEBnKS-nQZizNvI--9SKlp05yslwZrfBerPc'
+ckan_test_url = os.environ["CKAN_URL"]  # CKAN instance URL
+ckan_test_api_key = os.environ["CKAN_API_TOKEN"]
 test_organization_id = '156e8074-ae7b-4094-83cb-afb3529824c4'  # Replace with the appropriate organization ID
 
 # Configuration for Service Server
-ckan_service_url = 'https://search.nfdi4chem.de'  # CKAN instance URL
-ckan_service_api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ3aW9zMVAxaUl6VDlubGdSczZJTnB3NXpiRGxVcktTSE5OQllLWVk3Z1dMVHNUemNPc2s2WFlMMzJxd2lzbXp2MzlKU2psN3BkWEFlazVRNyIsImlhdCI6MTczODc3Mjg4MH0.FBVe-TqvdP9rAZceHPrnTbdsjdRK1g2eV02kcqE-aoo'
+ckan_service_url = os.environ["CKAN_URL"]  # CKAN instance URL
+ckan_service_api_key = os.environ["CKAN_API_TOKEN"]
 service_organization_id = '156e8074-ae7b-4094-83cb-afb3529824c4'  # Replace with the appropriate organization ID of Massbank
 
 json_input_file = 'MassBank_2024_11_updated_latest.json'

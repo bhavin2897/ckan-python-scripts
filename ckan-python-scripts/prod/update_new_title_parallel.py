@@ -1,3 +1,4 @@
+import os
 import json
 import time
 from ckanapi import RemoteCKAN, NotFound, CKANAPIError
@@ -5,8 +6,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from threading import Lock
 
 # Configuration
-ckan_service_url = 'https://search.nfdi4chem.de'
-ckan_service_api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJ3aW9zMVAxaUl6VDlubGdSczZJTnB3NXpiRGxVcktTSE5OQllLWVk3Z1dMVHNUemNPc2s2WFlMMzJxd2lzbXp2MzlKU2psN3BkWEFlazVRNyIsImlhdCI6MTczODc3Mjg4MH0.FBVe-TqvdP9rAZceHPrnTbdsjdRK1g2eV02kcqE-aoo'
+ckan_service_url = os.environ["CKAN_URL"]
+ckan_service_api_key = os.environ["CKAN_API_TOKEN"]
 json_input_file = 'MassBank_2024_11_updated_latest.json'
 
 # Thread safety lock

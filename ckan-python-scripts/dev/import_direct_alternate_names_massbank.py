@@ -1,3 +1,4 @@
+import os
 import json
 import psycopg2
 
@@ -11,7 +12,7 @@ conn = psycopg2.connect(
         port="5432",
         database="ckan_default",
         user="ckan_default",
-        password="123456789"
+        password=os.environ["PGPASSWORD"]
     )
 
 # Connect to PostgreSQL

@@ -1,3 +1,4 @@
+import os
 import ckanapi
 import time
 import os 
@@ -5,8 +6,8 @@ import json
 
 
 # Configuration 
-ckan_url = 'http://ckanchem11.test.service.tib.eu'
-api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJkMmxlMFRTcGJKYThmMkR2S3dDejhwR0tuaUdvMHpXczBjdGJ1eU1vNThEYnVfUWs5RzRRUnN0TkVqc3Y0b1kwY3U4OGNxTV8zckN3WHFMOSIsImlhdCI6MTcwNDI4Njc5N30.PqyC9Ko6Lb4o--ZILZhZfDtTB-8ge9fFnl9X51jWOog'
+ckan_url = os.environ["CKAN_URL"]
+api_key = os.environ["CKAN_API_TOKEN"]
 organization_id = '79044973-7aa6-4627-b852-29bea3feabd8'
 datapackage_path = 'MassBank_2024_11_updated_latest.json'
 

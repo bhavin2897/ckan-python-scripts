@@ -1,10 +1,11 @@
+import os
 import json
 import time
 from ckanapi import RemoteCKAN, NotFound, CKANAPIError
 
 # Configuration
-ckan_url = 'http://ckanchem11.test.service.tib.eu'  # Replace with your CKAN server
-ckan_api_key = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJMVHl4V3FkRVc5LU00cHNtTy1lUlpZUk9EVnZfeHViSGhuOVRaRmh4VGlLRDFIa1J5Sk11SDB1VTJ2VFVZUmJkVnA1VU1JUmRJVjFmZGlJOSIsImlhdCI6MTczODc2ODczMH0.s49oTazXEBnKS-nQZizNvI--9SKlp05yslwZrfBerPc'           # Replace with your API key
+ckan_url = os.environ["CKAN_URL"]  # Replace with your CKAN server
+ckan_api_key = os.environ["CKAN_API_TOKEN"]           # Replace with your API key
 organization_id = 'massbank-upload'              # CKAN organization ID to filter on
 json_input_file = 'MassBank_2024_11_updated_latest.json'  # JSON input file
 
@@ -27,7 +28,7 @@ with open(json_input_file, 'r') as file:
 
         dataset_name = identifier.lower()  # CKAN name field is lowercased
 
-            try:
+try:
     existing_dataset = ckan.action.package_show(id=dataset_name)
 
     # Clean up extras: keep only unique keys
@@ -52,7 +53,7 @@ except ValidationError as ve:
     print(f"[{i}] ⚠️ Skipped (validation error): {dataset_name} → {ve}")
 except NotFound:
     print(f"[{i}] ❌ Not found: {dataset_name}")
-	except CKANAPIError as e:
+except CKANAPIError as e:
     print(f"[{i}] ❌ CKAN error: {e}")
 
 

@@ -1,8 +1,9 @@
+import os
 import ckanapi
 
 # Configuration
-ckan_url = "http://ckanchem11.test.service.tib.eu"  # Replace with your CKAN instance URL
-api_key = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJkMmxlMFRTcGJKYThmMkR2S3dDejhwR0tuaUdvMHpXczBjdGJ1eU1vNThEYnVfUWs5RzRRUnN0TkVqc3Y0b1kwY3U4OGNxTV8zckN3WHFMOSIsImlhdCI6MTcwNDI4Njc5N30.PqyC9Ko6Lb4o--ZILZhZfDtTB-8ge9fFnl9X51jWOog"  # Replace with your API key
+ckan_url = os.environ["CKAN_URL"]  # Replace with your CKAN instance URL
+api_key = os.environ["CKAN_API_TOKEN"]  # Replace with your API key
 organization_id = "cabinet-office"
 
 # Initialize CKAN API

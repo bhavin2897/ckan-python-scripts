@@ -5,10 +5,10 @@ import json
 
 
 # Configuration 
-ckan_url = 'https://search.nfdi4chem.de'
-api_key = ''
+ckan_url = os.environ["CKAN_URL"]
+api_key = os.environ["CKAN_API_TOKEN"]
 organization_id = ''
-datapacakge_path = ''
+datapackage_path = os.environ["DATAPACKAGE_PATH"]
 
 
 # Initialize CKAN API
@@ -48,5 +48,3 @@ with open(datapackage_path, 'r') as datapackage_file:
         print("Error decoding JSON:", e)
 
 print("Time taken:", time.time() - start_time)
-
-

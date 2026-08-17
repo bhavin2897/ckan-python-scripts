@@ -1,36 +1,50 @@
-# Local / PyCharm-safe version
-from ckanapi import RemoteCKAN
+"""Create, run, and monitor one configured CKAN harvest job."""
+
+import os
+import subprocess
+import sys
 import time
 
-CKAN_URL = "https://search.nfdi4chem.de"
-CKAN_TOKEN = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiI0ZGFCWG52LXp5TGJkNHVKWHdWcDVwajZfZ1ZwV25icE5KMXdQLTB3RHMwQTE5NmtjbVJCQ2piQUhZRW5LMU9kSV9SUU9ULXl0cUlNVlFyOCIsImlhdCI6MTc2MTA1MjM5MX0.dLntFZm4f2G_df0Abzesy-E6FOUuZHgxbWpwxoZ96yU"  # CKAN-issued admin API key
-SOURCE_ID = "a80a470f-c9df-49da-84c6-3e6a7a84fecb"
+from ckanapi import RemoteCKAN
 
-ckan = RemoteCKAN(CKAN_URL, apikey=CKAN_TOKEN)
 
-# create job
-job = ckan.action.harvest_job_create(source_id=SOURCE_ID)
-job_id = job["id"]
-print(f"🆕 Created job {job_id}")
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-# trigger remotely on server
-try:
-    result = ckan.action.harvest_jobs_run(source_id=SOURCE_ID)
-    print("▶️  Triggered remote harvester run.")
-    import subprocess
+from common.config import ckan_api_config  # noqa: E402
+
+
+def main():
+    config = ckan_api_config(require_source_id=True)
+    ckan = RemoteCKAN(
+        config["CKAN_URL"],
+        apikey=config["CKAN_API_TOKEN"],
+    )
+    source_id = config["CKAN_SOURCE_ID"]
+
+    job = ckan.action.harvest_job_create(source_id=source_id)
+    job_id = job["id"]
+    print("Created harvest job {}".format(job_id))
+
+    ckan.action.harvest_jobs_run(source_id=source_id)
+    print("Triggered remote harvester run.")
+
+    # This local worker command is intentionally retained from the original
+    # server-side workflow. check=True makes failures visible to automation.
     subprocess.run([
         "/usr/lib/ckan/default/bin/ckan",
         "-c", "/etc/ckan/default/ckan.ini",
-        "harvester", "run"
-    ])
-except:
-    print("{e} Error harvesting")
+        "harvester", "run",
+    ], check=True)
 
-# monitor
-while True:
-    info = ckan.action.harvest_job_show(id=job_id)
-    print(f"⏳ {info['status']}")
-    if info["status"] in {"Finished","FinishedWithErrors","Errored","Aborted"}:
-        print("✅ Completed", info["status"])
-        break
-    time.sleep(30)
+    while True:
+        info = ckan.action.harvest_job_show(id=job_id)
+        status = info["status"]
+        print("Harvest status: {}".format(status))
+        if status in {"Finished", "FinishedWithErrors", "Errored", "Aborted"}:
+            print("Harvest completed: {}".format(status))
+            return 0 if status == "Finished" else 1
+        time.sleep(30)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

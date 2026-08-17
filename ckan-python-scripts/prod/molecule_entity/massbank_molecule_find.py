@@ -1,3 +1,4 @@
+import os
 import random
 from ckanapi import RemoteCKAN
 import requests
@@ -8,13 +9,13 @@ from numpy.lib.shape_base import row_stack
 # To fetch all moleucles related massbank 
 
 # Configuration
-CKAN_TEST_URL = "http://ckanchem11.test.service.tib.eu"
-CKAN_PROD_SERVER ="https://search.nfdi4chem.de"
-CKAN_LOCAL_PATH = "http://localhost:5000/"
+CKAN_TEST_URL = os.environ["CKAN_URL"]
+CKAN_PROD_SERVER =os.environ["CKAN_URL"]
+CKAN_LOCAL_PATH = os.environ["CKAN_URL"]
 
-API_KEY_LOCAL = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJKUGZYMjRyNTZUOHZuUURFZEFtay1nZmd4dnl3NjRaNG9Qb1dPNVRSS1ZfeUt3RmtXSUFyQ0tDYWdIVWwtdUpHX2MxMUI4NXZlb2s5dWFFZSIsImlhdCI6MTczMTY1ODEyOX0.ANX-F5CBmoTf2V4_7nhoki3W__MT1F3rIjdhV3i0ZqQ"
-API_KEY_TEST_SERVER = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJLN0FsbTc1QldjR0Y2TDdpa2Mxai1HaW5lVTN0Y0JvaFEwcld2bnhJem1mdmxoWVZtZ1JpSmtvanFJa1FYcnM1cmRsbURNTTNQbTAySTljSiIsImlhdCI6MTczOTM2NTYxMn0.HV1zhr2-0SWAP36wMrShKUZGYB3J1t3Q3ghTciTilhs"
-API_KEY_PROD_SERVER = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJhbmwySWNqZmlzb2FfZGp2VUowYnlYdzQ2TFd3dzlNcnBrRVZrLWY2ZURpa19OSHFGWlJTQUY1UFhFSVExdzIya21uNkkwUkRWcEc4QzJQXyIsImlhdCI6MTc1MDIzNjA4Mn0.geND46a9u06ScmpisBtEHhSi9cvoQV3jxAA0bj9OsNQ"
+API_KEY_LOCAL = os.environ["CKAN_API_TOKEN"]
+API_KEY_TEST_SERVER = os.environ["CKAN_API_TOKEN"]
+API_KEY_PROD_SERVER = os.environ["CKAN_API_TOKEN"]
 
 OWNER_ORG_TEST_MASSBANK = "6f618079-ab32-43dc-b998-c2dfa28f4b90"
 OWNER_ORG_TEST_CHEMOTION="e927f05d-8f2b-4c46-8d62-84dce3bb39e9"
