@@ -31,7 +31,6 @@ class PubChemCompound:
     cid: str
     inchi_key: str
     inchi: str
-    smiles: str
     molecular_formula: Optional[str]
     exact_mass: Optional[float]
     iupac_name: Optional[str]
@@ -40,6 +39,10 @@ class PubChemCompound:
 
 class PubChemNotFound(Exception):
     """Raised when PubChem has no compound for an InChIKey."""
+
+
+class PubChemPermanentError(Exception):
+    """Raised for a PubChem request that must not be retried."""
 
 
 class PubChemClient:
@@ -77,6 +80,16 @@ class PubChemClient:
                     time.sleep(wait_seconds)
                     continue
 
+                # Other 4xx responses are permanent for this request and must
+                # not consume the retry budget (notably HTTP 400).
+                if 400 <= response.status_code < 500:
+                    try:
+                        response.raise_for_status()
+                    except requests.RequestException as exc:
+                        raise PubChemPermanentError(
+                            f"PubChem returned HTTP {response.status_code}"
+                        ) from exc
+
                 response.raise_for_status()
 
                 # PubChem can occasionally return HTML for a temporary error.
@@ -89,6 +102,9 @@ class PubChemClient:
                 return response.json()
 
             except PubChemNotFound:
+                raise
+
+            except PubChemPermanentError:
                 raise
 
             except (
@@ -116,12 +132,9 @@ class PubChemClient:
     def fetch_compound(self, inchi_key: str) -> PubChemCompound:
         encoded_key = quote(inchi_key, safe="")
 
-        # IsomericSMILES retains stereochemistry where available.
         properties = ",".join(
             [
                 "CID",
-                "CanonicalSMILES",
-                "IsomericSMILES",
                 "InChI",
                 "InChIKey",
                 "MolecularFormula",
@@ -149,16 +162,8 @@ class PubChemClient:
         # Normally an InChIKey resolves to one PubChem compound.
         row = rows[0]
 
-        returned_key = str(row.get("InChIKey") or inchi_key).upper()
+        returned_key = row.get("InChIKey")
         inchi = row.get("InChI")
-
-        # Prefer stereochemistry-preserving SMILES.
-        smiles = (
-            row.get("IsomericSMILES")
-            or row.get("SMILES")
-            or row.get("CanonicalSMILES")
-            or row.get("ConnectivitySMILES")
-        )
 
         cid = row.get("CID")
 
@@ -168,8 +173,8 @@ class PubChemClient:
         if not inchi:
             raise ValueError(f"PubChem returned no InChI for {inchi_key}")
 
-        if not smiles:
-            raise ValueError(f"PubChem returned no usable SMILES for {inchi_key}")
+        if not returned_key:
+            raise ValueError(f"PubChem returned no InChIKey for {inchi_key}")
 
         synonyms = self.fetch_synonyms(cid=str(cid))
 
@@ -182,9 +187,8 @@ class PubChemClient:
 
         return PubChemCompound(
             cid=str(cid),
-            inchi_key=returned_key,
+            inchi_key=str(returned_key),
             inchi=str(inchi),
-            smiles=str(smiles),
             molecular_formula=row.get("MolecularFormula"),
             exact_mass=exact_mass,
             iupac_name=row.get("IUPACName"),
@@ -252,29 +256,28 @@ def load_source_inchi_keys(
     connection,
     limit: Optional[int],
     start_after_id: Optional[int],
+    refresh_existing: bool = False,
 ) -> List[Dict[str, Any]]:
-    """
-    Assumption:
-        public.molecules contains:
-            id
-            inchi_key
-
-    Change this query if the source InChIKey is stored elsewhere.
-    """
+    """Load resumable enrichment candidates from ``rdk.molecules``."""
 
     query = """
         SELECT
-            id AS source_id,
-            upper(trim(inchi_key)) AS inchi_key
-        FROM public.molecules
+            molecule_id AS source_id,
+            molecule_id,
+            inchi_key,
+            inchi_code,
+            pubchem_cid
+        FROM rdk.molecules
         WHERE inchi_key IS NOT NULL
           AND trim(inchi_key) <> ''
-          AND (%(start_after_id)s IS NULL OR id > %(start_after_id)s)
-        ORDER BY id
+          AND (%(start_after_id)s IS NULL OR molecule_id > %(start_after_id)s)
+          AND (%(refresh_existing)s OR pubchem_cid IS NULL OR trim(pubchem_cid) = '')
+        ORDER BY molecule_id
     """
 
     parameters: Dict[str, Any] = {
         "start_after_id": start_after_id,
+        "refresh_existing": refresh_existing,
     }
 
     if limit is not None:
@@ -288,91 +291,31 @@ def load_source_inchi_keys(
         return list(cursor.fetchall())
 
 
-def molecule_already_complete(connection, inchi_key: str) -> bool:
-    """
-    Returns true when the molecule and its fingerprint row already exist.
-
-    This makes the migration restartable.
-    """
-
-    query = """
-        SELECT EXISTS (
-            SELECT 1
-            FROM rdk.molecules m
-            JOIN rdk.fingerprints f
-              ON f.molecule_id = m.molecule_id
-            WHERE upper(m.inchi_key) = upper(%s)
-        )
-    """
-
-    with connection.cursor() as cursor:
-        cursor.execute(query, (inchi_key,))
-        return bool(cursor.fetchone()[0])
-
-
-def upsert_molecule(
+def update_pubchem_cid(
     connection,
+    molecule_id: int,
     compound: PubChemCompound,
-) -> int:
-    """
-    Insert or update the core molecule.
-
-    Both `m` and `molecule` are populated with the same RDKit molecule because
-    their intended semantic difference has not yet been defined.
-    """
+) -> None:
+    """Update only the PubChem CID of one existing RDKit molecule."""
 
     query = """
-        INSERT INTO rdk.molecules (
-            m,
-            molecule,
-            canonical_smiles,
-            inchi_key,
-            inchi_code,
-            mol_formula,
-            exact_mass,
-            pubchem_cid
-        )
-        VALUES (
-            mol_from_smiles(%(smiles)s::cstring),
-            mol_from_smiles(%(smiles)s::cstring),
-            %(smiles)s,
-            %(inchi_key)s,
-            %(inchi)s,
-            %(molecular_formula)s,
-            %(exact_mass)s,
-            %(cid)s
-        )
-        ON CONFLICT (inchi_code)
-        DO UPDATE SET
-            m = EXCLUDED.m,
-            molecule = EXCLUDED.molecule,
-            canonical_smiles = EXCLUDED.canonical_smiles,
-            inchi_key = EXCLUDED.inchi_key,
-            mol_formula = EXCLUDED.mol_formula,
-            exact_mass = EXCLUDED.exact_mass,
-            pubchem_cid = EXCLUDED.pubchem_cid
-        RETURNING molecule_id
+        UPDATE rdk.molecules
+        SET pubchem_cid = %(cid)s
+        WHERE molecule_id = %(molecule_id)s
     """
 
     parameters = {
-        "smiles": compound.smiles,
-        "inchi_key": compound.inchi_key,
-        "inchi": compound.inchi,
-        "molecular_formula": compound.molecular_formula,
-        "exact_mass": compound.exact_mass,
         "cid": compound.cid,
+        "molecule_id": molecule_id,
     }
 
     with connection.cursor() as cursor:
         cursor.execute(query, parameters)
-        row = cursor.fetchone()
-
-        if row is None:
+        if cursor.rowcount != 1:
             raise RuntimeError(
-                f"Failed to return molecule_id for {compound.inchi_key}"
+                f"Expected to update one row for molecule_id={molecule_id}, "
+                f"updated {cursor.rowcount}"
             )
-
-        return int(row[0])
 
 
 def upsert_name(
@@ -381,12 +324,14 @@ def upsert_name(
     name: str,
     name_type: str,
     source: str = "PubChem",
-) -> None:
+) -> int:
     cleaned_name = name.strip()
 
     if not cleaned_name:
-        return
+        return 0
 
+    # Protect case variants because the database unique constraint is
+    # intentionally case-sensitive.
     query = """
         INSERT INTO rdk.molecule_names (
             molecule_id,
@@ -394,16 +339,14 @@ def upsert_name(
             type,
             source
         )
-        VALUES (%s, %s, %s, %s)
-        ON CONFLICT (molecule_id, name)
-        DO UPDATE SET
-            type = CASE
-                WHEN rdk.molecule_names.type = 'synonym'
-                     AND EXCLUDED.type <> 'synonym'
-                THEN EXCLUDED.type
-                ELSE rdk.molecule_names.type
-            END,
-            source = COALESCE(rdk.molecule_names.source, EXCLUDED.source)
+        SELECT %s, %s, %s, %s
+        WHERE NOT EXISTS (
+            SELECT 1
+            FROM rdk.molecule_names
+            WHERE molecule_id = %s
+              AND lower(name) = lower(%s)
+        )
+        ON CONFLICT DO NOTHING
     """
 
     with connection.cursor() as cursor:
@@ -414,8 +357,11 @@ def upsert_name(
                 cleaned_name,
                 name_type,
                 source,
+                molecule_id,
+                cleaned_name,
             ),
         )
+        return cursor.rowcount
 
 
 def replace_pubchem_names(
@@ -423,6 +369,7 @@ def replace_pubchem_names(
     molecule_id: int,
     compound: PubChemCompound,
     maximum_synonyms: Optional[int],
+    refresh_existing: bool,
 ) -> int:
     """
     Replace only PubChem-sourced names.
@@ -430,33 +377,42 @@ def replace_pubchem_names(
     Names from CKAN, MassBank, Chemotion, or another source are preserved.
     """
 
-    with connection.cursor() as cursor:
-        cursor.execute(
-            """
-            DELETE FROM rdk.molecule_names
-            WHERE molecule_id = %s
-              AND source = 'PubChem'
-            """,
-            (molecule_id,),
-        )
+    if refresh_existing:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """
+                DELETE FROM rdk.molecule_names
+                WHERE molecule_id = %s
+                  AND source = 'PubChem'
+                """,
+                (molecule_id,),
+            )
 
     inserted = 0
 
     if compound.iupac_name:
-        upsert_name(
+        inserted += upsert_name(
             connection=connection,
             molecule_id=molecule_id,
             name=compound.iupac_name,
             name_type="iupac_name",
         )
-        inserted += 1
 
     synonyms = compound.synonyms
 
     if maximum_synonyms is not None:
         synonyms = synonyms[:maximum_synonyms]
 
+    seen = set()
+    if compound.iupac_name and compound.iupac_name.strip():
+        seen.add(compound.iupac_name.strip().casefold())
+
     for synonym in synonyms:
+        cleaned_synonym = synonym.strip()
+        normalized_synonym = cleaned_synonym.casefold()
+        if not cleaned_synonym or normalized_synonym in seen:
+            continue
+        seen.add(normalized_synonym)
         # Avoid inserting the IUPAC name again as a generic synonym.
         if (
             compound.iupac_name
@@ -464,64 +420,25 @@ def replace_pubchem_names(
         ):
             continue
 
-        upsert_name(
+        inserted += upsert_name(
             connection=connection,
             molecule_id=molecule_id,
-            name=synonym,
+            name=cleaned_synonym,
             name_type="synonym",
         )
-        inserted += 1
 
     return inserted
 
 
-def upsert_fingerprints(
-    connection,
-    molecule_id: int,
-) -> None:
-    """
-    Generate fingerprints from the molecule stored in rdk.molecules.
-
-    If featmorganbv_fp is not available in your RDKit cartridge, replace it
-    with the fingerprint function selected by your database colleagues.
-    """
-
-    query = """
-        INSERT INTO rdk.fingerprints (
-            molecule_id,
-            mfp2,
-            ffp2
-        )
-        SELECT
-            molecule_id,
-            morganbv_fp(m),
-            featmorganbv_fp(m)
-        FROM rdk.molecules
-        WHERE molecule_id = %s
-        ON CONFLICT (molecule_id)
-        DO UPDATE SET
-            mfp2 = EXCLUDED.mfp2,
-            ffp2 = EXCLUDED.ffp2
-    """
-
-    with connection.cursor() as cursor:
-        cursor.execute(query, (molecule_id,))
-
-        if cursor.rowcount != 1:
-            raise RuntimeError(
-                f"Could not generate fingerprints for molecule_id={molecule_id}"
-            )
-
-
 def record_failure(
     failure_file,
-    source_id: Any,
+    molecule_id: Any,
     inchi_key: Any,
     reason: str,
 ) -> None:
     safe_reason = reason.replace("\t", " ").replace("\n", " ")
     failure_file.write(
-        f"{source_id}\t{inchi_key or ''}\t{safe_reason}\n"
+        f"{molecule_id}\t{inchi_key or ''}\t{safe_reason}\n"
     )
     failure_file.flush()
 
@@ -533,24 +450,28 @@ def process_molecules(
     refresh_existing: bool,
     maximum_synonyms: Optional[int],
     failure_log_path: str,
-) -> None:
+) -> Dict[str, int]:
+    """Enrich each molecule in its own transaction and continue on failure."""
     client = PubChemClient()
 
     success_count = 0
     skipped_count = 0
     failure_count = 0
+    inserted_name_count = 0
 
     with open(failure_log_path, "a", encoding="utf-8") as failure_file:
         if failure_file.tell() == 0:
-            failure_file.write("source_id\tinchi_key\treason\n")
+            failure_file.write("molecule_id\tinchi_key\treason\n")
 
         total = len(rows)
 
         for index, row in enumerate(rows, start=1):
             source_id = row["source_id"]
+            molecule_id = row["molecule_id"]
             inchi_key = normalize_inchi_key(row["inchi_key"])
 
             if not inchi_key:
+                connection.rollback()
                 failure_count += 1
                 logging.error(
                     "[%s/%s] Invalid InChIKey for source ID %s: %r",
@@ -568,10 +489,7 @@ def process_molecules(
                 continue
 
             try:
-                if (
-                    not refresh_existing
-                    and molecule_already_complete(connection, inchi_key)
-                ):
+                if not refresh_existing and str(row.get("pubchem_cid") or "").strip():
                     skipped_count += 1
                     logging.info(
                         "[%s/%s] Already complete, skipping %s",
@@ -590,23 +508,31 @@ def process_molecules(
 
                 compound = client.fetch_compound(inchi_key)
 
-                # Ensure PubChem resolved the expected full InChIKey.
-                if compound.inchi_key.upper() != inchi_key.upper():
+                returned_inchi_key = normalize_inchi_key(compound.inchi_key)
+                if not compound.cid or not str(compound.cid).strip():
+                    raise ValueError("PubChem returned no CID")
+                if not compound.inchi or not str(compound.inchi).strip():
+                    raise ValueError("PubChem returned no InChI")
+                if not returned_inchi_key:
+                    raise ValueError("PubChem returned no valid InChIKey")
+
+                # Compare the complete normalized InChIKey, including both
+                # suffix blocks; connectivity-only matches are insufficient.
+                if returned_inchi_key != inchi_key:
                     raise ValueError(
                         "PubChem returned a different InChIKey: "
                         f"{compound.inchi_key}"
                     )
 
-                molecule_id = upsert_molecule(connection, compound)
+                update_pubchem_cid(connection, molecule_id, compound)
 
                 name_count = replace_pubchem_names(
                     connection=connection,
                     molecule_id=molecule_id,
                     compound=compound,
                     maximum_synonyms=maximum_synonyms,
+                    refresh_existing=refresh_existing,
                 )
-
-                upsert_fingerprints(connection, molecule_id)
 
                 if dry_run:
                     connection.rollback()
@@ -630,6 +556,7 @@ def process_molecules(
                     )
 
                 success_count += 1
+                inserted_name_count += name_count
 
             except PubChemNotFound:
                 connection.rollback()
@@ -671,27 +598,38 @@ def process_molecules(
                 time.sleep(REQUEST_DELAY_SECONDS)
 
     logging.info(
-        "Finished: success=%s, skipped=%s, failed=%s",
+        "Finished: total selected=%s, succeeded=%s, skipped=%s, failed=%s, "
+        "PubChem name rows inserted=%s",
+        len(rows),
         success_count,
         skipped_count,
         failure_count,
+        inserted_name_count,
     )
+    return {
+        "total_selected": len(rows),
+        "succeeded": success_count,
+        "skipped": skipped_count,
+        "failed": failure_count,
+        "pubchem_names_inserted": inserted_name_count,
+    }
 
 
 def parse_arguments() -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         description=(
-            "Populate rdk.molecules, rdk.molecule_names and "
-            "rdk.fingerprints using PubChem."
+            "Enrich existing rdk.molecules with PubChem CID and names only. "
+            "This script does not insert molecules or modify structures or "
+            "fingerprints."
         )
     )
 
     parser.add_argument(
         "--dsn",
-        required=True,
+        default=None,
         help=(
-            "PostgreSQL DSN, for example: "
-            "'dbname=ckan_default user=ckan_default host=localhost'"
+            "Optional PostgreSQL DSN. If omitted, libpq reads PGHOST, PGPORT, "
+            "PGDATABASE, PGUSER and PGPASSWORD from the environment."
         ),
     )
 
@@ -706,7 +644,7 @@ def parse_arguments() -> argparse.Namespace:
         "--start-after-id",
         type=int,
         default=None,
-        help="Process source rows whose public.molecules.id is greater than this.",
+        help="Process rdk.molecules rows whose molecule_id is greater than this.",
     )
 
     parser.add_argument(
@@ -722,7 +660,10 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--refresh-existing",
         action="store_true",
-        help="Fetch and update molecules that already have fingerprints.",
+        help=(
+            "Also refetch rows with an existing PubChem CID, refreshing only "
+            "the CID and PubChem-sourced names."
+        ),
     )
 
     parser.add_argument(
@@ -773,7 +714,7 @@ def main() -> int:
     if maximum_synonyms is not None and maximum_synonyms < 0:
         raise ValueError("--max-synonyms cannot be negative")
 
-    connection = psycopg2.connect(args.dsn)
+    connection = psycopg2.connect(args.dsn if args.dsn is not None else "")
     connection.autocommit = False
 
     try:
@@ -781,6 +722,7 @@ def main() -> int:
             connection=connection,
             limit=args.limit,
             start_after_id=args.start_after_id,
+            refresh_existing=args.refresh_existing,
         )
 
         connection.rollback()
@@ -788,7 +730,10 @@ def main() -> int:
         logging.info("Found %s source molecule rows.", len(rows))
 
         if not rows:
-            logging.warning("No source InChIKeys were found.")
+            logging.info(
+                "Finished: total selected=0, succeeded=0, skipped=0, failed=0, "
+                "PubChem name rows inserted=0"
+            )
             return 0
 
         process_molecules(
