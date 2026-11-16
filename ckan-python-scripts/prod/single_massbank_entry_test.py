@@ -5,7 +5,7 @@ import ckanapi
 
 ckan_url = os.environ["CKAN_URL"]
 api_key = os.environ["CKAN_API_TOKEN"]
-datapackage_path = "massbank_one_pair_test.json"
+datapackage_path = "/tmp/massbank_one_pair_test.json"
 organization_id = "massbank"
 
 ckan = ckanapi.RemoteCKAN(ckan_url, apikey=api_key)
