@@ -7,7 +7,7 @@ import json
 # Configuration 
 ckan_url = os.environ["CKAN_URL"]
 api_key = os.environ["CKAN_API_TOKEN"]
-organization_id = ''
+organization_id = 'massbank'
 datapackage_path = os.environ["DATAPACKAGE_PATH"]
 
 
