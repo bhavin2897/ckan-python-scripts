@@ -1,3 +1,34 @@
+"""
+NFDI4Chem RDF Catalog Downloader for QLever
+
+Downloads dataset metadata from the NFDI4Chem Search Service
+using the ChemDCAT-AP RDF profile.
+
+The script:
+- Retrieves the CKAN catalog using Hydra-based pagination.
+- Parses and saves each catalog page as a Turtle (.ttl) file.
+- Reports the number of downloaded datasets and RDF triples.
+- Prepares RDF files for indexing and SPARQL querying in QLever.
+
+Dependencies:
+    pip install requests rdflib
+
+Usage:
+    python download_catalog_ttl.py
+
+Output:
+    RDF.nfdi4chem/catalog_XXXXX.ttl
+
+QLever workflow:
+    qlever get-data
+    qlever index
+    qlever start
+
+Note:
+    The dataset count is cumulative, not globally deduplicated.
+    Complete catalog retrieval depends on CKAN's pagination metadata.
+"""
+
 ## Requirment pip install requests rdflib
 
 import requests
