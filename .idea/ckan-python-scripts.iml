@@ -4,7 +4,7 @@
     <content url="file://$MODULE_DIR$/ckan-python-scripts">
       <excludeFolder url="file://$MODULE_DIR$/ckan-python-scripts/.venv" />
     </content>
-    <orderEntry type="jdk" jdkName="Python 3.7 (PythonProject1)" jdkType="Python SDK" />
+    <orderEntry type="jdk" jdkName="Python 3.10" jdkType="Python SDK" />
     <orderEntry type="sourceFolder" forTests="false" />
   </component>
 </module>

@@ -37,7 +37,7 @@ while True:
     )
 
     filename = output / f"catalog_{page:05d}.ttl"
-    graph.serialize(destination=filename, format="turtle")
+    graph.serialize(destination=str(filename), format="turtle")
 
     print(f"Downloaded page {page}: {len(graph)} triples")
 
