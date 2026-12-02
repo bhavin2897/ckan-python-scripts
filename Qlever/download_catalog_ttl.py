@@ -1,3 +1,5 @@
+## Requirment pip install requests rdflib
+
 import requests
 import time
 
